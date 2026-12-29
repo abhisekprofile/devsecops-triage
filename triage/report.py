@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from triage.classify import classify_findings, deduplicate_findings
+from triage.context import PRODUCTION, label_findings
 from triage.correlate import correlate_findings
 from triage.prioritize import prioritize_findings
 
@@ -33,12 +34,13 @@ def load_semgrep_report(path):
 
 
 def build_summary(data):
-    """Classify, deduplicate, prioritize and correlate the findings."""
+    """Run every triage stage and count the results."""
 
     classified = classify_findings(data["results"])
     unique, duplicates_removed = deduplicate_findings(classified)
     prioritized = prioritize_findings(unique)
-    findings, findings_merged = correlate_findings(prioritized)
+    correlated, findings_merged = correlate_findings(prioritized)
+    findings = label_findings(correlated)
 
     return {
         "total_findings": len(classified),
@@ -56,12 +58,32 @@ def build_summary(data):
         "risk_distribution": dict(
             Counter(f["risk_level"] for f in findings)
         ),
+        "context_distribution": dict(
+            Counter(f["code_context"] for f in findings)
+        ),
         "findings": findings
     }
 
 
+def print_findings(title, findings):
+    """Print the highest-risk findings from a sorted list."""
+
+    print(f"\n{title} (top {min(TOP_FINDINGS, len(findings))} "
+          f"of {len(findings)}):")
+
+    for finding in findings[:TOP_FINDINGS]:
+        rule = finding["rule_id"].split(".")[-1]
+        rule_count = len(finding["matched_rules"])
+        note = f"  ({rule_count} rules agree)" if rule_count > 1 else ""
+
+        print(
+            f"  [{finding['risk_score']:>3}] {finding['risk_level']:<13} "
+            f"{rule}  {finding['file']}:{finding['start_line']}{note}"
+        )
+
+
 def print_summary(summary):
-    """Print the totals and the highest-risk findings."""
+    """Print the totals, then production and non-production findings."""
 
     print("\n===== SECURITY TRIAGE SUMMARY =====")
     print("Total findings:", summary["total_findings"])
@@ -71,23 +93,25 @@ def print_summary(summary):
     print("Final findings:", summary["final_findings"])
     print("Scan warnings:", summary["scan_warnings"])
 
-    for name in ("category", "severity", "risk"):
+    for name in ("category", "severity", "risk", "context"):
         print(f"\n{name.capitalize()} distribution:")
 
         for value, count in summary[f"{name}_distribution"].items():
             print(f"  {value}: {count}")
 
-    print(f"\nTop {TOP_FINDINGS} findings by risk:")
+    production = []
+    other = []
 
-    for finding in summary["findings"][:TOP_FINDINGS]:
-        rule = finding["rule_id"].split(".")[-1]
-        rule_count = len(finding["matched_rules"])
-        note = f"  ({rule_count} rules agree)" if rule_count > 1 else ""
+    for finding in summary["findings"]:
+        if finding["code_context"] == PRODUCTION:
+            production.append(finding)
+        else:
+            other.append(finding)
 
-        print(
-            f"  [{finding['risk_score']:>3}] {finding['risk_level']:<13} "
-            f"{rule}  {finding['file']}:{finding['start_line']}{note}"
-        )
+    print_findings("Production code", production)
+
+    if other:
+        print_findings("Non-production code", other)
 
 
 def main():

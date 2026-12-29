@@ -67,6 +67,17 @@ class TestBuildSummary(unittest.TestCase):
         self.assertEqual(summary["final_findings"], 1)
         self.assertEqual(summary["risk_distribution"], {"CRITICAL": 1})
 
+    def test_labels_code_context(self):
+        snippet = raw_finding("rule.snippet")
+        snippet["path"] = "target/data/static/codefixes/example.ts"
+
+        summary = build_summary({"results": [raw_finding(), snippet]})
+
+        self.assertEqual(summary["final_findings"], 2)
+        self.assertEqual(
+            summary["context_distribution"],
+            {"production": 1, "non-production": 1})
+
     def test_reads_validation_state(self):
         summary = build_summary({"results": [raw_finding()]})
 
