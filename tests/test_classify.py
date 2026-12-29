@@ -1,7 +1,10 @@
 
 import unittest
 
-from triage.classify import classify_findings
+from triage.classify import (
+    classify_findings,
+    deduplicate_findings
+)
 
 
 class TestClassifyFindings(unittest.TestCase):
@@ -11,9 +14,11 @@ class TestClassifyFindings(unittest.TestCase):
             "check_id": "python.lang.security.audit.sql-injection",
             "path": "app.py",
             "start": {"line": 25},
+            "end": {"line": 25},
             "extra": {
                 "message": "Possible SQL injection",
                 "severity": "ERROR",
+                "fingerprint": "abc123",
                 "metadata": {
                     "category": "security",
                     "cwe": ["CWE-89"],
@@ -54,6 +59,56 @@ class TestClassifyFindings(unittest.TestCase):
 
         self.assertEqual(result, [])
 
+    def test_deduplicates_using_fingerprint(self):
+        findings = [
+            {
+                "rule_id": "test.rule",
+                "file": "app.py",
+                "fingerprint": "abc123"
+            },
+            {
+                "rule_id": "test.rule",
+                "file": "app.py",
+                "fingerprint": "abc123"
+            },
+            {
+                "rule_id": "test.other",
+                "file": "other.py",
+                "fingerprint": "xyz789"
+            }
+        ]
+
+        unique, duplicates = deduplicate_findings(findings)
+
+        self.assertEqual(len(unique), 2)
+        self.assertEqual(duplicates, 1)
+
+    def test_deduplicates_without_fingerprint(self):
+        findings = [
+            {
+                "rule_id": "test.rule",
+                "file": "app.py",
+                "start_line": 25,
+                "end_line": 25,
+                "message": "Possible SQL injection",
+                "fingerprint": None
+            },
+            {
+                "rule_id": "test.rule",
+                "file": "app.py",
+                "start_line": 25,
+                "end_line": 25,
+                "message": "Possible SQL injection",
+                "fingerprint": None
+            }
+        ]
+
+        unique, duplicates = deduplicate_findings(findings)
+
+        self.assertEqual(len(unique), 1)
+        self.assertEqual(duplicates, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
+
