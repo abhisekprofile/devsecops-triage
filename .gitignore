@@ -29,3 +29,6 @@ reports/*.json
 .DS_Store
 Thumbs.db
 
+
+# Node.js packages
+node_modules/
