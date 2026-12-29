@@ -1,7 +1,10 @@
 # DevSecOps Triage
 
+[![CI](https://github.com/abhisekprofile/devsecops-triage/actions/workflows/ci.yml/badge.svg)](https://github.com/abhisekprofile/devsecops-triage/actions/workflows/ci.yml)
+
 A Python pipeline that turns raw Semgrep output into a short, prioritised list
-of security findings.
+of security findings, and a security gate that fails a pull request when it
+adds a serious new one.
 
 Scanners report the same problem several times and mix serious flaws with style
 issues. This project removes duplicates, merges rules that agree, scores the
@@ -30,6 +33,18 @@ each as a single finding:
 
 These are scanner findings, not manually confirmed vulnerabilities.
 
+## See it work
+
+| Pull request | What it does | Security gate |
+|---|---|---|
+| [Safe feature](https://github.com/abhisekprofile/devsecops-triage/pull/4) | Adds a price filter with a parameterised query | Passed |
+| [SQL injection](https://github.com/abhisekprofile/devsecops-triage/pull/5) | Adds sorting that joins user input into the SQL | **Blocked** |
+
+```text
+BLOCKED: fix these findings before merging.
+  [ 80] CRITICAL tainted-sql-string  demo-app/server.js:38  id=1799a97c621cd929
+```
+
 ## How it works
 
 ```mermaid
@@ -49,6 +64,35 @@ flowchart TD
 | `triage/correlate.py` | Merges security findings with the same file, line and CWE |
 | `triage/context.py` | Labels findings in folders known to hold sample code |
 | `triage/report.py` | Runs every stage and writes the report |
+| `triage/fingerprint.py` | Gives each finding an ID that survives line changes |
+| `triage/gate.py` | Fails the build on new CRITICAL or HIGH security findings |
+
+### Security gate
+
+GitHub Actions runs three jobs on every pull request: the unit tests, the Juice
+Shop scan and the gate. The gate checks `demo-app/`, a small Express API in this
+repository, because a pull request cannot change the pinned Juice Shop version.
+
+```mermaid
+flowchart LR
+    A[Pull request code] --> C[Scan demo-app]
+    B[Gate and baseline from main] --> C
+    C --> D{New serious finding?}
+    D -->|No| E[Pass]
+    D -->|Yes| F[Block]
+```
+
+Known risks can be accepted in `baseline.json`. Every entry needs a written
+reason, and must reach `main` in its own pull request before the gate uses it:
+
+```json
+[
+  {
+    "id": "1799a97c621cd929",
+    "reason": "Why this risk is acceptable, and who agreed"
+  }
+]
+```
 
 ### Risk score
 
@@ -84,6 +128,13 @@ bash scan.sh               # downloads the target and rules, then scans
 python -m triage.report    # writes reports/triage-summary.json
 ```
 
+Run the security gate on the demo app:
+
+```bash
+bash scan.sh demo
+python -m triage.gate      # exit code 0 = passed, 1 = blocked, 2 = could not run
+```
+
 The target version and the Semgrep rules are pinned, so the results can be
 reproduced. The triage code uses only the Python standard library.
 
@@ -95,6 +146,11 @@ python -m unittest discover -s tests -v
 
 ## Design decisions
 
+- **A pull request cannot weaken its own gate.** The gate code, scan script and
+  baseline are loaded from `main`, not from the pull request.
+- **Hiding code does not help.** The gate was tested against a planted SQL
+  injection hidden with `nosemgrep` comments, ignore files, skipped folders such
+  as `tests/`, an oversized file and broken syntax. None of them passed.
 - **An empty scan is an error.** Semgrep skips files ignored by Git, so a small
   configuration mistake can produce zero findings that look like a clean
   result. The report stops if no files were scanned.
@@ -111,6 +167,10 @@ python -m unittest discover -s tests -v
 
 ## Limitations
 
+- The gate only finds what Semgrep's rules detect. Passing it does not prove
+  that code is secure.
+- A pull request can still edit the workflow file itself, so changes in
+  `.github/` need a careful review.
 - Semgrep is the only scanner so far, and only its JavaScript and TypeScript
   rules are used.
 - The bundled `three.js` library is excluded, because its rules time out on
@@ -126,7 +186,8 @@ python -m unittest discover -s tests -v
 ## Roadmap
 
 - [x] Classification, deduplication, risk scoring and correlation
-- [ ] GitHub Actions: run the tests and scan on every pull request
+- [x] GitHub Actions: tests and scan on every pull request
+- [x] Security gate with a baseline of accepted risks
 - [ ] More scanners, starting with secrets and dependencies
 - [ ] Precision and recall measured on hand-labelled findings
 - [ ] LLM-assisted explanations that cannot change the pass or fail result
