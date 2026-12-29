@@ -30,7 +30,17 @@ def load_semgrep_report(path):
     if not isinstance(data.get("results"), list):
         raise ValueError("Invalid Semgrep JSON: results must be a list.")
 
+    # A scan that read no files also has no findings, but it is not clean.
+    if not (data.get("paths") or {}).get("scanned"):
+        raise ValueError("Semgrep scanned no files. Check the scan command.")
+
     return data
+
+
+def count_timeouts(errors):
+    """Count the rules that ran out of time, so files may be unchecked."""
+
+    return sum(1 for error in errors if error.get("type") == "Timeout")
 
 
 def build_summary(data):
@@ -41,14 +51,17 @@ def build_summary(data):
     prioritized = prioritize_findings(unique)
     correlated, findings_merged = correlate_findings(prioritized)
     findings = label_findings(correlated)
+    errors = data.get("errors") or []
 
     return {
+        "files_scanned": len((data.get("paths") or {}).get("scanned") or []),
         "total_findings": len(classified),
         "unique_findings": len(unique),
         "duplicates_removed": duplicates_removed,
         "findings_merged": findings_merged,
         "final_findings": len(findings),
-        "scan_warnings": len(data.get("errors") or []),
+        "scan_warnings": len(errors),
+        "scan_timeouts": count_timeouts(errors),
         "category_distribution": dict(
             Counter(f["category"] for f in findings)
         ),
@@ -86,12 +99,19 @@ def print_summary(summary):
     """Print the totals, then production and non-production findings."""
 
     print("\n===== SECURITY TRIAGE SUMMARY =====")
+    print("Files scanned:", summary["files_scanned"])
     print("Total findings:", summary["total_findings"])
     print("Unique findings:", summary["unique_findings"])
     print("Duplicates removed:", summary["duplicates_removed"])
     print("Related findings merged:", summary["findings_merged"])
     print("Final findings:", summary["final_findings"])
     print("Scan warnings:", summary["scan_warnings"])
+
+    if summary["scan_timeouts"]:
+        print(
+            f"WARNING: {summary['scan_timeouts']} rule timeouts. "
+            "Some files were not fully checked, so findings may be missing."
+        )
 
     for name in ("category", "severity", "risk", "context"):
         print(f"\n{name.capitalize()} distribution:")

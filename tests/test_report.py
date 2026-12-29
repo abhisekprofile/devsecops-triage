@@ -67,6 +67,19 @@ class TestBuildSummary(unittest.TestCase):
         self.assertEqual(summary["final_findings"], 1)
         self.assertEqual(summary["risk_distribution"], {"CRITICAL": 1})
 
+    def test_counts_timeouts_separately(self):
+        summary = build_summary({
+            "results": [],
+            "errors": [
+                {"type": "Timeout"},
+                {"type": "Syntax error"},
+                {"type": ["PartialParsing", []]}
+            ]
+        })
+
+        self.assertEqual(summary["scan_warnings"], 3)
+        self.assertEqual(summary["scan_timeouts"], 1)
+
     def test_labels_code_context(self):
         snippet = raw_finding("rule.snippet")
         snippet["path"] = "target/data/static/codefixes/example.ts"
@@ -102,7 +115,21 @@ class TestLoadReport(unittest.TestCase):
             return load_semgrep_report(path)
 
     def test_accepts_valid_report(self):
-        self.assertEqual(self.load({"results": []}), {"results": []})
+        report = {"results": [], "paths": {"scanned": ["app.js"]}}
+
+        self.assertEqual(self.load(report), report)
+
+    def test_rejects_scan_that_read_no_files(self):
+        cases = (
+            {"results": []},
+            {"results": [], "paths": None},
+            {"results": [], "paths": {"scanned": []}},
+        )
+
+        for content in cases:
+            with self.subTest(content=content):
+                with self.assertRaisesRegex(ValueError, "no files"):
+                    self.load(content)
 
     def test_rejects_malformed_reports(self):
         for content in ({}, {"results": None}, {"results": {}}, []):

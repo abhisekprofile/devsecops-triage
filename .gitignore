@@ -10,6 +10,9 @@ __pycache__/
 # Scanned target application
 target/
 
+# Downloaded Semgrep rules
+rules/
+
 # Generated security reports
 reports/*.json
 
