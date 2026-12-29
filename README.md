@@ -131,6 +131,3 @@ python -m unittest discover -s tests -v
 - [ ] Precision and recall measured on hand-labelled findings
 - [ ] LLM-assisted explanations that cannot change the pass or fail result
 
-## Why I built this
-
-TODO: replace this line with two or three sentences in your own words.
