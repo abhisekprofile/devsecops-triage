@@ -71,3 +71,48 @@ jobs:
           name: triage-reports
           path: reports/
           retention-days: 14
+
+  gate:
+    name: Security gate
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The gate, its scan script and the baseline come from main, so a pull
+      # request cannot weaken the rules it is judged by.
+      - name: Check out the trusted gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Check out the code to judge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: project
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Semgrep
+        run: pip install semgrep==1.190.0
+
+      - name: Scan the demo app
+        run: bash trusted/scan.sh demo project
+
+      - name: Check for new serious findings
+        shell: bash
+        working-directory: trusted
+        run: |
+          code=0
+          python -m triage.gate --root ../project > gate.txt || code=$?
+          cat gate.txt
+          {
+            echo '```text'
+            cat gate.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
