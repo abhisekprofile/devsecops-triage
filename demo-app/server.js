@@ -19,6 +19,21 @@ app.get('/products', (req, res) => {
   res.json(products)
 })
 
+app.get('/products/under/:price', (req, res) => {
+  const price = Number(req.params.price)
+
+  if (!Number.isFinite(price)) {
+    res.status(400).json({ error: 'Price must be a number' })
+    return
+  }
+
+  const products = db
+    .prepare('SELECT id, name, price FROM products WHERE price <= ?')
+    .all(price)
+
+  res.json(products)
+})
+
 app.get('/products/:id', (req, res) => {
   const product = db
     .prepare('SELECT id, name, price FROM products WHERE id = ?')
