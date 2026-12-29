@@ -8,6 +8,31 @@ INPUT_FILE = Path("reports/semgrep.json")
 OUTPUT_FILE = Path("reports/triage-summary.json")
 
 
+def get_valid_fingerprint(finding):
+    """Return a usable fingerprint or None if it is a placeholder."""
+
+    fingerprint = finding.get("fingerprint")
+
+    if not isinstance(fingerprint, str):
+        return None
+
+    fingerprint = fingerprint.strip()
+
+    invalid_values = {
+        "",
+        "requires login",
+        "unknown",
+        "none",
+        "null",
+        "n/a"
+    }
+
+    if fingerprint.lower() in invalid_values:
+        return None
+
+    return fingerprint
+
+
 def classify_findings(results):
     """Extract and normalize Semgrep finding information."""
 
@@ -36,7 +61,7 @@ def classify_findings(results):
             "validation_state": metadata.get(
                 "validation_state", "UNKNOWN"
             ),
-            "fingerprint": extra.get("fingerprint")
+            "fingerprint": get_valid_fingerprint(extra)
         }
 
         classified.append(record)
@@ -45,7 +70,7 @@ def classify_findings(results):
 
 
 def deduplicate_findings(findings):
-    """Remove duplicate findings using fingerprints or fallback keys."""
+    """Remove duplicate findings using valid fingerprints or fallback keys."""
 
     unique_findings = []
     seen = set()
@@ -54,11 +79,9 @@ def deduplicate_findings(findings):
         fingerprint = finding.get("fingerprint")
 
         if fingerprint:
-            # Primary strategy: use Semgrep fingerprint
             dedup_key = ("fingerprint", fingerprint)
 
         else:
-            # Fallback strategy: use finding attributes
             dedup_key = (
                 "fallback",
                 finding.get("rule_id", "UNKNOWN"),
@@ -80,7 +103,7 @@ def deduplicate_findings(findings):
 
 
 def main():
-    """Run the classification and deduplication pipeline."""
+    """Run classification, deduplication and report generation."""
 
     if not INPUT_FILE.exists():
         raise FileNotFoundError(
@@ -98,15 +121,12 @@ def main():
     if not isinstance(results, list):
         raise ValueError("Invalid Semgrep JSON: results must be a list.")
 
-    # Step 1: Classify findings
     classified_findings = classify_findings(results)
 
-    # Step 2: Remove duplicate findings
     findings, duplicates_removed = deduplicate_findings(
         classified_findings
     )
 
-    # Step 3: Generate summary
     summary = {
         "total_findings": len(classified_findings),
         "unique_findings": len(findings),
@@ -123,13 +143,11 @@ def main():
         "findings": findings
     }
 
-    # Step 4: Save report
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     with OUTPUT_FILE.open("w", encoding="utf-8") as file:
         json.dump(summary, file, indent=4)
 
-    # Step 5: Display summary
     print("\n===== SECURITY TRIAGE SUMMARY =====")
 
     print("Total findings:", summary["total_findings"])

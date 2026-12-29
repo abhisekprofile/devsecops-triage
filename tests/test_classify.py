@@ -40,6 +40,7 @@ class TestClassifyFindings(unittest.TestCase):
         self.assertEqual(result[0]["severity"], "ERROR")
         self.assertEqual(result[0]["category"], "security")
         self.assertEqual(result[0]["start_line"], 25)
+        self.assertEqual(result[0]["fingerprint"], "abc123")
 
     def test_handles_missing_metadata(self):
         sample_finding = {
@@ -53,6 +54,7 @@ class TestClassifyFindings(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["category"], "uncategorized")
         self.assertEqual(result[0]["severity"], "UNKNOWN")
+        self.assertIsNone(result[0]["fingerprint"])
 
     def test_handles_empty_results(self):
         result = classify_findings([])
@@ -107,6 +109,39 @@ class TestClassifyFindings(unittest.TestCase):
 
         self.assertEqual(len(unique), 1)
         self.assertEqual(duplicates, 1)
+
+    def test_ignores_invalid_fingerprint_placeholder(self):
+        findings = [
+            {
+                "check_id": "rule.one",
+                "path": "app.py",
+                "start": {"line": 10},
+                "end": {"line": 10},
+                "extra": {
+                    "fingerprint": "requires login",
+                    "message": "Issue one"
+                }
+            },
+            {
+                "check_id": "rule.two",
+                "path": "app.py",
+                "start": {"line": 20},
+                "end": {"line": 20},
+                "extra": {
+                    "fingerprint": "requires login",
+                    "message": "Issue two"
+                }
+            }
+        ]
+
+        classified = classify_findings(findings)
+
+        unique, duplicates = deduplicate_findings(classified)
+
+        self.assertEqual(len(unique), 2)
+        self.assertEqual(duplicates, 0)
+        self.assertIsNone(unique[0]["fingerprint"])
+        self.assertIsNone(unique[1]["fingerprint"])
 
 
 if __name__ == "__main__":
