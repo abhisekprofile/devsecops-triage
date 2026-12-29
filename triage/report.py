@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from triage.classify import classify_findings, deduplicate_findings
+from triage.correlate import correlate_findings
 from triage.prioritize import prioritize_findings
 
 INPUT_FILE = Path("reports/semgrep.json")
@@ -32,16 +33,19 @@ def load_semgrep_report(path):
 
 
 def build_summary(data):
-    """Classify, deduplicate and prioritize findings, then count them."""
+    """Classify, deduplicate, prioritize and correlate the findings."""
 
     classified = classify_findings(data["results"])
     unique, duplicates_removed = deduplicate_findings(classified)
-    findings = prioritize_findings(unique)
+    prioritized = prioritize_findings(unique)
+    findings, findings_merged = correlate_findings(prioritized)
 
     return {
         "total_findings": len(classified),
-        "unique_findings": len(findings),
+        "unique_findings": len(unique),
         "duplicates_removed": duplicates_removed,
+        "findings_merged": findings_merged,
+        "final_findings": len(findings),
         "scan_warnings": len(data.get("errors") or []),
         "category_distribution": dict(
             Counter(f["category"] for f in findings)
@@ -63,6 +67,8 @@ def print_summary(summary):
     print("Total findings:", summary["total_findings"])
     print("Unique findings:", summary["unique_findings"])
     print("Duplicates removed:", summary["duplicates_removed"])
+    print("Related findings merged:", summary["findings_merged"])
+    print("Final findings:", summary["final_findings"])
     print("Scan warnings:", summary["scan_warnings"])
 
     for name in ("category", "severity", "risk"):
@@ -75,9 +81,12 @@ def print_summary(summary):
 
     for finding in summary["findings"][:TOP_FINDINGS]:
         rule = finding["rule_id"].split(".")[-1]
+        rule_count = len(finding["matched_rules"])
+        note = f"  ({rule_count} rules agree)" if rule_count > 1 else ""
+
         print(
             f"  [{finding['risk_score']:>3}] {finding['risk_level']:<13} "
-            f"{rule}  {finding['file']}:{finding['start_line']}"
+            f"{rule}  {finding['file']}:{finding['start_line']}{note}"
         )
 
 

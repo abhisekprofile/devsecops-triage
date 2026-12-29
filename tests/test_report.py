@@ -53,6 +53,20 @@ class TestBuildSummary(unittest.TestCase):
             summary["risk_distribution"], {"CRITICAL": 1, "LOW": 1})
         self.assertEqual(summary["findings"][0]["rule_id"], "rule.sqli")
 
+    def test_merges_rules_that_agree(self):
+        first = raw_finding("rule.a")
+        second = raw_finding("rule.b")
+
+        for finding in (first, second):
+            finding["extra"]["metadata"]["cwe"] = ["CWE-89: SQL Injection"]
+
+        summary = build_summary({"results": [first, second]})
+
+        self.assertEqual(summary["unique_findings"], 2)
+        self.assertEqual(summary["findings_merged"], 1)
+        self.assertEqual(summary["final_findings"], 1)
+        self.assertEqual(summary["risk_distribution"], {"CRITICAL": 1})
+
     def test_reads_validation_state(self):
         summary = build_summary({"results": [raw_finding()]})
 
