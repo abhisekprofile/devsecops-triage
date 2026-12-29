@@ -33,7 +33,13 @@ app.get('/products/under/:price', (req, res) => {
 
   res.json(products)
 })
+app.get('/products/sorted', (req, res) => {
+  const products = db
+    .prepare('SELECT id, name, price FROM products ORDER BY ' + req.query.by)
+    .all()
 
+  res.json(products)
+})
 app.get('/products/:id', (req, res) => {
   const product = db
     .prepare('SELECT id, name, price FROM products WHERE id = ?')
