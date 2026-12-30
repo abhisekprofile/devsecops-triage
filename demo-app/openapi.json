@@ -83,6 +83,27 @@
           }
         }
       }
+    },
+    "/products/sorted": {
+      "get": {
+        "summary": "List sorted products",
+        "parameters": [
+          {
+            "name": "by",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "price"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   }
 }
