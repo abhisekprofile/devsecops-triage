@@ -58,7 +58,7 @@ class TestIsBlocking(unittest.TestCase):
 class TestGate(unittest.TestCase):
 
     def run_gate(self, results, baseline=(), errors=(), scanned=("a.js",),
-                 secrets=(), vulnerabilities=()):
+                 secrets=(), vulnerabilities=(), zap=None):
         """Run the gate on temporary files; return the exit code and text."""
 
         with tempfile.TemporaryDirectory() as folder:
@@ -88,6 +88,13 @@ class TestGate(unittest.TestCase):
             accepted = Path(folder, "baseline.json")
             accepted.write_text(json.dumps(list(baseline)), encoding="utf-8")
 
+            options = []
+
+            if zap is not None:
+                zap_report = Path(folder, "zap.json")
+                zap_report.write_text(json.dumps(zap), encoding="utf-8")
+                options = ["--zap", str(zap_report)]
+
             output = io.StringIO()
 
             with contextlib.redirect_stdout(output):
@@ -96,7 +103,8 @@ class TestGate(unittest.TestCase):
                     "--secrets", str(leaks),
                     "--packages", str(packages),
                     "--root", folder,
-                    "--baseline", str(accepted)
+                    "--baseline", str(accepted),
+                    *options
                 ])
 
         return code, output.getvalue()
@@ -109,6 +117,8 @@ class TestGate(unittest.TestCase):
         Path(app, "package.json").write_text("{}", encoding="utf-8")
         Path(app, "package-lock.json").write_text(
             json.dumps({"packages": {"": {}}}), encoding="utf-8")
+        Path(app, "openapi.json").write_text(
+            json.dumps({"paths": {"/items": {"get": {}}}}), encoding="utf-8")
 
     def get_id(self):
         """Return the ID that the gate prints for the example finding."""
@@ -179,6 +189,35 @@ class TestGate(unittest.TestCase):
         self.assertEqual(
             self.run_gate(
                 [], [entry], vulnerabilities=[vulnerability(2)])[0], 1)
+
+    def test_zap_adds_findings_and_confirms_others(self):
+        report = {"site": [{"alerts": [{
+            "pluginid": "40018",
+            "alert": "SQL Injection",
+            "riskcode": "3",
+            "cweid": "89",
+            "instances": [
+                {"uri": "http://demo-app:3000/items", "method": "GET"}]
+        }]}]}
+
+        code, text = self.run_gate([], zap=report)
+        self.assertEqual(code, 1)
+        self.assertIn("GET /items", text)
+
+        code, text = self.run_gate([raw_finding()], zap=report)
+        self.assertEqual(code, 1)
+        self.assertIn("ZAP also attacked this weakness: GET /items", text)
+
+    def test_zap_cannot_hide_other_findings(self):
+        clean = {"site": [{"alerts": []}]}
+
+        self.assertEqual(self.run_gate([raw_finding()], zap=clean)[0], 1)
+
+    def test_empty_zap_report_does_not_pass(self):
+        code, text = self.run_gate([], zap={"site": []})
+
+        self.assertEqual(code, 2)
+        self.assertIn("ZAP did not reach the app", text)
 
     def test_missing_secret_scan_does_not_pass(self):
         code, text = self.run_gate([], secrets=None)

@@ -1,0 +1,45 @@
+# ZAP scan plan. dynamic-scan.sh fills in ROUTE_COUNT.
+env:
+  contexts:
+    - name: demo-app
+      urls: ["http://demo-app:3000"]
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  - type: openapi
+    parameters:
+      apiFile: /zap/wrk/openapi.json
+      targetUrl: http://demo-app:3000
+      context: demo-app
+    # Fail if ZAP did not load every route. Otherwise a scan that tested
+    # nothing would look clean.
+    tests:
+      - type: stats
+        name: Every route was loaded
+        statistic: openapi.urls.added
+        operator: ">="
+        value: ROUTE_COUNT
+        onFail: error
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+
+  # Strength must be high. With the default, ZAP missed a SQL injection in an
+  # ORDER BY clause that this project uses as a test.
+  - type: activeScan
+    parameters:
+      context: demo-app
+      maxScanDurationInMins: 10
+    policyDefinition:
+      defaultStrength: high
+      defaultThreshold: medium
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/out
+      reportFile: demo-zap.json
