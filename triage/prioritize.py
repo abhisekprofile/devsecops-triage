@@ -42,7 +42,14 @@ def get_risk_level(score):
 
 
 def calculate_risk_score(finding):
-    """Calculate a weighted risk score for a security finding."""
+    """Calculate a weighted risk score for a security finding.
+
+    Some scanners, such as Trivy, already rate each finding. Their score is
+    used as it is, because likelihood and impact are not reported separately.
+    """
+
+    if finding.get("scanner_score") is not None:
+        return finding["scanner_score"]
 
     severity = str(finding.get("severity", "UNKNOWN")).upper()
     likelihood = str(finding.get("likelihood", "UNKNOWN")).upper()

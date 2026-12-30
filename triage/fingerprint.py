@@ -38,7 +38,13 @@ def add_fingerprints(findings, root):
         line = finding.get("start_line")
         rule = str(finding.get("rule_id")).split(".")[-1]
         weakness = ",".join(get_cwe_ids(finding)) or rule
-        code = read_code(root, finding) or f"line {line}"
+        # Findings without a line, such as a vulnerable package, bring their
+        # own identity.
+        code = (
+            finding.get("identity")
+            or read_code(root, finding)
+            or f"line {line}"
+        )
 
         groups[(str(finding.get("file")), weakness, code)].append(finding)
 
