@@ -72,6 +72,8 @@ flowchart TD
 | `triage/gitleaks.py` | Converts Gitleaks results into the same finding format |
 | `triage/trivy.py` | Converts Trivy results into the same finding format |
 | `triage/lockfile.py` | Checks that the lock file matches what npm would install |
+| `triage/zap.py` | Converts ZAP results into the same finding format |
+| `triage/openapi.py` | Checks that ZAP is told about every route |
 | `triage/fingerprint.py` | Gives each finding an ID that survives line changes |
 | `triage/gate.py` | Fails the build on new CRITICAL or HIGH security findings |
 
@@ -86,8 +88,10 @@ repository, because a pull request cannot change the pinned Juice Shop version.
 | Semgrep | Flaws in the code, such as SQL injection |
 | Gitleaks | Hard-coded secrets, such as API keys |
 | Trivy | Dependencies with known vulnerabilities (CVEs) |
+| ZAP | Flaws in the running app, found by attacking it |
 
-All three feed the same scoring, baseline and decision.
+All four feed the same scoring, baseline and decision. If Semgrep and ZAP report
+the same type of weakness, the gate says so.
 
 ```mermaid
 flowchart LR
@@ -166,6 +170,13 @@ Run the tests:
 python -m unittest discover -s tests -v
 ```
 
+Attack the running demo app with ZAP. This needs Docker:
+
+```bash
+bash dynamic-scan.sh
+python -m triage.gate --zap reports/demo-zap.json
+```
+
 ## Design decisions
 
 - **A pull request cannot weaken its own gate.** The gate code, scan script and
@@ -173,6 +184,12 @@ python -m unittest discover -s tests -v
 - **Hiding code does not help.** The gate was tested against a planted SQL
   injection hidden with `nosemgrep` comments, ignore files, skipped folders such
   as `tests/`, an oversized file and broken syntax. None of them passed.
+- **Code from a pull request runs in isolation.** ZAP needs a running app, so
+  the app starts in a container without internet access, secrets or write access
+  to its files. ZAP's report can add findings but never remove one.
+- **ZAP's settings were tested, not assumed.** With the default attack strength,
+  ZAP missed a real SQL injection in an `ORDER BY` clause. The scan uses high
+  strength, and fails if ZAP did not load every route.
 - **Secrets never reach the reports.** Gitleaks redacts them, and the pipeline
   keeps only the rule, file and line. A planted `.gitleaks.toml` or a
   `gitleaks:allow` comment has no effect on the gate.
@@ -208,6 +225,10 @@ python -m unittest discover -s tests -v
   upgrade the package or accept the risk in its own pull request.
 - Trivy reports a vulnerable package even if the app never uses the affected
   code.
+- ZAP only tests the routes listed in `demo-app/openapi.json`. The check for
+  missing routes finds simple `app.get('/path')` definitions, not routers.
+- A shared CWE suggests that Semgrep and ZAP found the same flaw, but does not
+  prove it.
 - Gitleaks skips some file types, such as lock files and images, and does not
   check whether a secret still works.
 - The bundled `three.js` library is excluded, because its rules time out on
@@ -227,6 +248,7 @@ python -m unittest discover -s tests -v
 - [x] Security gate with a baseline of accepted risks
 - [x] Secret scanning with Gitleaks
 - [x] Dependency scanning with Trivy
+- [ ] Dynamic scanning with ZAP in GitHub Actions
 - [ ] Precision and recall measured on hand-labelled findings
 - [ ] LLM-assisted explanations that cannot change the pass or fail result
 

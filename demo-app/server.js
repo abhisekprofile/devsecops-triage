@@ -11,10 +11,11 @@ app.get('/health', (req, res) => {
 })
 
 app.get('/products', (req, res) => {
-  const search = `%${String(req.query.search || '')}%`
+  // In LIKE, % and _ match anything. Escape them to search for them as text.
+  const text = String(req.query.search || '').replace(/[\\%_]/g, '\\$&')
   const products = db
-    .prepare('SELECT id, name, price FROM products WHERE name LIKE ?')
-    .all(search)
+    .prepare("SELECT id, name, price FROM products WHERE name LIKE ? ESCAPE '\\'")
+    .all(`%${text}%`)
 
   res.json(products)
 })
@@ -48,8 +49,11 @@ app.get('/products/:id', (req, res) => {
 })
 
 if (require.main === module) {
-  app.listen(3000, '127.0.0.1', () => {
-    console.log('Demo app: http://127.0.0.1:3000')
+  // Only this computer can connect, unless HOST says otherwise.
+  const host = process.env.HOST || '127.0.0.1'
+
+  app.listen(3000, host, () => {
+    console.log(`Demo app: http://${host}:3000`)
   })
 }
 
