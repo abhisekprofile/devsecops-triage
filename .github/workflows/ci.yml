@@ -72,9 +72,44 @@ jobs:
           path: reports/
           retention-days: 14
 
+  dynamic:
+    name: Dynamic scan
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # This job runs the pull request's code, so it has its own machine. It
+      # holds no secrets, and the gate only reads its report.
+      - name: Check out the trusted scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Check out the code to attack
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: project
+          persist-credentials: false
+
+      - name: Attack the running app with ZAP
+        run: bash trusted/dynamic-scan.sh project
+
+      - name: Save the ZAP report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zap-report
+          path: trusted/reports/demo-zap.json
+          if-no-files-found: error
+          retention-days: 14
+
   gate:
     name: Security gate
-    needs: tests
+    needs: [tests, dynamic]
+    # Run even if an earlier job failed. A skipped gate must never look like a
+    # pass: without the ZAP report, it fails.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -103,12 +138,19 @@ jobs:
       - name: Scan the demo app
         run: bash trusted/scan.sh demo project
 
+      - name: Get the ZAP report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zap-report
+          path: trusted/reports
+
       - name: Check for new serious findings
         shell: bash
         working-directory: trusted
         run: |
           code=0
-          python -m triage.gate --root ../project > gate.txt || code=$?
+          python -m triage.gate --root ../project \
+            --zap reports/demo-zap.json > gate.txt || code=$?
           cat gate.txt
           {
             echo '```text'
