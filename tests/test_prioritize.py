@@ -42,6 +42,10 @@ class TestRiskScore(unittest.TestCase):
         finding = make_finding("BANANA", None, 42, "")
         self.assertEqual(calculate_risk_score(finding), 0)
 
+    def test_uses_the_score_from_the_scanner(self):
+        finding = make_finding("INFO", "LOW", "LOW", "LOW", scanner_score=95)
+        self.assertEqual(calculate_risk_score(finding), 95)
+
     def test_values_are_case_insensitive(self):
         finding = make_finding("error", "high", "High", "hIgH")
         self.assertEqual(calculate_risk_score(finding), 100)

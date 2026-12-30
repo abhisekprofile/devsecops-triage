@@ -9,9 +9,12 @@ from pathlib import Path
 
 from triage.fingerprint import add_fingerprints
 from triage.gitleaks import classify_secrets, load_gitleaks_report
+from triage.lockfile import find_lock_files
 from triage.report import build_summary, load_semgrep_report
+from triage.trivy import classify_vulnerabilities, load_trivy_report
 
 BLOCKING_LEVELS = ("CRITICAL", "HIGH")
+APP_FOLDER = "demo-app"
 
 
 def is_blocking(finding):
@@ -52,7 +55,7 @@ def load_baseline(path):
     return baseline
 
 
-def find_serious_findings(data, secrets, root):
+def find_serious_findings(data, extra_findings, root):
     """Run the triage pipeline and return the findings that can block."""
 
     # The gated app is small, so any unread code is treated as a failure.
@@ -62,7 +65,7 @@ def find_serious_findings(data, secrets, root):
             "so some code was not checked."
         )
 
-    summary = build_summary(data, classify_secrets(secrets))
+    summary = build_summary(data, extra_findings)
     findings = add_fingerprints(summary["findings"], root)
 
     return [finding for finding in findings if is_blocking(finding)]
@@ -72,10 +75,14 @@ def describe(finding):
     """Return one readable line for a finding."""
 
     rule = finding["rule_id"].split(".")[-1]
+    place = finding["file"]
+
+    if finding["start_line"]:
+        place += f":{finding['start_line']}"
 
     return (
         f"[{finding['risk_score']:>3}] {finding['risk_level']:<8} {rule}  "
-        f"{finding['file']}:{finding['start_line']}  "
+        f"{place}  "
         f"id={finding['finding_id']}"
     )
 
@@ -89,6 +96,8 @@ def main(argv=None):
     parser.add_argument(
         "--secrets", type=Path, default=Path("reports/demo-gitleaks.json"))
     parser.add_argument(
+        "--packages", type=Path, default=Path("reports/demo-trivy.json"))
+    parser.add_argument(
         "--root", type=Path, default=Path("."),
         help="project folder that contains the scanned code")
     parser.add_argument(
@@ -97,9 +106,13 @@ def main(argv=None):
 
     try:
         baseline = load_baseline(args.baseline)
+        lock_files = find_lock_files(args.root, APP_FOLDER)
+        secrets = load_gitleaks_report(args.secrets)
+        packages = load_trivy_report(args.packages, lock_files)
+
         serious = find_serious_findings(
             load_semgrep_report(args.input),
-            load_gitleaks_report(args.secrets),
+            classify_secrets(secrets) + classify_vulnerabilities(packages),
             args.root
         )
     except (OSError, ValueError) as error:
