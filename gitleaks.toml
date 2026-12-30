@@ -1,0 +1,6 @@
+# The gate always uses this file, so a pull request cannot bring its own
+# .gitleaks.toml and switch the rules off.
+title = "Security gate"
+
+[extend]
+useDefault = true
