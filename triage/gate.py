@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from triage.fingerprint import add_fingerprints
+from triage.gitleaks import classify_secrets, load_gitleaks_report
 from triage.report import build_summary, load_semgrep_report
 
 BLOCKING_LEVELS = ("CRITICAL", "HIGH")
@@ -51,7 +52,7 @@ def load_baseline(path):
     return baseline
 
 
-def find_serious_findings(data, root):
+def find_serious_findings(data, secrets, root):
     """Run the triage pipeline and return the findings that can block."""
 
     # The gated app is small, so any unread code is treated as a failure.
@@ -61,7 +62,8 @@ def find_serious_findings(data, root):
             "so some code was not checked."
         )
 
-    findings = add_fingerprints(build_summary(data)["findings"], root)
+    summary = build_summary(data, classify_secrets(secrets))
+    findings = add_fingerprints(summary["findings"], root)
 
     return [finding for finding in findings if is_blocking(finding)]
 
@@ -85,6 +87,8 @@ def main(argv=None):
     parser.add_argument(
         "--input", type=Path, default=Path("reports/demo-semgrep.json"))
     parser.add_argument(
+        "--secrets", type=Path, default=Path("reports/demo-gitleaks.json"))
+    parser.add_argument(
         "--root", type=Path, default=Path("."),
         help="project folder that contains the scanned code")
     parser.add_argument(
@@ -94,7 +98,10 @@ def main(argv=None):
     try:
         baseline = load_baseline(args.baseline)
         serious = find_serious_findings(
-            load_semgrep_report(args.input), args.root)
+            load_semgrep_report(args.input),
+            load_gitleaks_report(args.secrets),
+            args.root
+        )
     except (OSError, ValueError) as error:
         print(f"GATE ERROR: {error}")
         return 2

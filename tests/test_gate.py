@@ -57,7 +57,8 @@ class TestIsBlocking(unittest.TestCase):
 
 class TestGate(unittest.TestCase):
 
-    def run_gate(self, results, baseline=(), errors=(), scanned=("a.js",)):
+    def run_gate(self, results, baseline=(), errors=(), scanned=("a.js",),
+                 secrets=()):
         """Run the gate on temporary files; return the exit code and text."""
 
         with tempfile.TemporaryDirectory() as folder:
@@ -68,6 +69,12 @@ class TestGate(unittest.TestCase):
                 "paths": {"scanned": list(scanned)}
             }), encoding="utf-8")
 
+            leaks = Path(folder, "leaks.json")
+
+            if secrets is not None:
+                leaks.write_text(
+                    json.dumps(list(secrets)), encoding="utf-8")
+
             accepted = Path(folder, "baseline.json")
             accepted.write_text(json.dumps(list(baseline)), encoding="utf-8")
 
@@ -76,6 +83,7 @@ class TestGate(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 code = main([
                     "--input", str(report),
+                    "--secrets", str(leaks),
                     "--root", folder,
                     "--baseline", str(accepted)
                 ])
@@ -114,6 +122,25 @@ class TestGate(unittest.TestCase):
 
                 self.assertEqual(code, 2)
                 self.assertIn("needs a reason", text)
+
+    def test_blocks_a_new_secret(self):
+        secret = {
+            "RuleID": "generic-api-key",
+            "Description": "Detected a Generic API Key.",
+            "File": "demo-app/server.js",
+            "StartLine": 7,
+            "EndLine": 7
+        }
+        code, text = self.run_gate([], secrets=[secret])
+
+        self.assertEqual(code, 1)
+        self.assertIn("generic-api-key  demo-app/server.js:7", text)
+
+    def test_missing_secret_scan_does_not_pass(self):
+        code, text = self.run_gate([], secrets=None)
+
+        self.assertEqual(code, 2)
+        self.assertIn("Gitleaks report not found", text)
 
     def test_incomplete_scans_do_not_pass(self):
         self.assertEqual(self.run_gate([], scanned=())[0], 2)

@@ -43,10 +43,13 @@ def count_timeouts(errors):
     return sum(1 for error in errors if error.get("type") == "Timeout")
 
 
-def build_summary(data):
-    """Run every triage stage and count the results."""
+def build_summary(data, extra_findings=()):
+    """Run every triage stage and count the results.
 
-    classified = classify_findings(data["results"])
+    extra_findings holds normalized findings from other scanners.
+    """
+
+    classified = classify_findings(data["results"]) + list(extra_findings)
     unique, duplicates_removed = deduplicate_findings(classified)
     prioritized = prioritize_findings(unique)
     correlated, findings_merged = correlate_findings(prioritized)

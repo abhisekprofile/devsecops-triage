@@ -4,7 +4,7 @@
 
 A Python pipeline that turns raw Semgrep output into a short, prioritised list
 of security findings, and a security gate that fails a pull request when it
-adds a serious new one.
+adds a serious code flaw or a hard-coded secret.
 
 Scanners report the same problem several times and mix serious flaws with style
 issues. This project removes duplicates, merges rules that agree, scores the
@@ -64,6 +64,7 @@ flowchart TD
 | `triage/correlate.py` | Merges security findings with the same file, line and CWE |
 | `triage/context.py` | Labels findings in folders known to hold sample code |
 | `triage/report.py` | Runs every stage and writes the report |
+| `triage/gitleaks.py` | Converts Gitleaks results into the same finding format |
 | `triage/fingerprint.py` | Gives each finding an ID that survives line changes |
 | `triage/gate.py` | Fails the build on new CRITICAL or HIGH security findings |
 
@@ -73,11 +74,21 @@ GitHub Actions runs three jobs on every pull request: the unit tests, the Juice
 Shop scan and the gate. The gate checks `demo-app/`, a small Express API in this
 repository, because a pull request cannot change the pinned Juice Shop version.
 
+| Scanner | Looks for |
+|---|---|
+| Semgrep | Flaws in the code, such as SQL injection |
+| Gitleaks | Hard-coded secrets, such as API keys |
+
+Both feed the same scoring, baseline and decision.
+
 ```mermaid
 flowchart LR
     A[Pull request code] --> C[Scan demo-app]
     B[Gate and baseline from main] --> C
-    C --> D{New serious finding?}
+    C --> S[Semgrep]
+    C --> G[Gitleaks]
+    S --> D{New serious finding?}
+    G --> D
     D -->|No| E[Pass]
     D -->|Yes| F[Block]
 ```
@@ -151,6 +162,9 @@ python -m unittest discover -s tests -v
 - **Hiding code does not help.** The gate was tested against a planted SQL
   injection hidden with `nosemgrep` comments, ignore files, skipped folders such
   as `tests/`, an oversized file and broken syntax. None of them passed.
+- **Secrets never reach the reports.** Gitleaks redacts them, and the pipeline
+  keeps only the rule, file and line. A planted `.gitleaks.toml` or a
+  `gitleaks:allow` comment has no effect on the gate.
 - **An empty scan is an error.** Semgrep skips files ignored by Git, so a small
   configuration mistake can produce zero findings that look like a clean
   result. The report stops if no files were scanned.
@@ -171,8 +185,12 @@ python -m unittest discover -s tests -v
   that code is secure.
 - A pull request can still edit the workflow file itself, so changes in
   `.github/` need a careful review.
-- Semgrep is the only scanner so far, and only its JavaScript and TypeScript
-  rules are used.
+- Only Semgrep's JavaScript and TypeScript rules are used, and the Juice Shop
+  results come from Semgrep alone.
+- The secret scan checks the current files, not Git history. A secret that was
+  committed and then removed is not reported, but it still has to be replaced.
+- Gitleaks skips some file types, such as lock files and images, and does not
+  check whether a secret still works.
 - The bundled `three.js` library is excluded, because its rules time out on
   slower machines and the results would then depend on the computer. A
   dependency scanner should cover third-party code like this.
@@ -188,7 +206,8 @@ python -m unittest discover -s tests -v
 - [x] Classification, deduplication, risk scoring and correlation
 - [x] GitHub Actions: tests and scan on every pull request
 - [x] Security gate with a baseline of accepted risks
-- [ ] More scanners, starting with secrets and dependencies
+- [x] Secret scanning with Gitleaks
+- [ ] Dependency scanning with Trivy
 - [ ] Precision and recall measured on hand-labelled findings
 - [ ] LLM-assisted explanations that cannot change the pass or fail result
 
