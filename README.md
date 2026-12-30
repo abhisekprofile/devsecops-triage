@@ -35,10 +35,15 @@ These are scanner findings, not manually confirmed vulnerabilities.
 
 ## See it work
 
-| Pull request | What it does | Security gate |
-|---|---|---|
-| [Safe feature](https://github.com/abhisekprofile/devsecops-triage/pull/4) | Adds a price filter with a parameterised query | Passed |
-| [SQL injection](https://github.com/abhisekprofile/devsecops-triage/pull/5) | Adds sorting that joins user input into the SQL | **Blocked** |
+| Pull request | What it does | Security gate | Found by |
+|---|---|---|---|
+| [Safe feature](https://github.com/abhisekprofile/devsecops-triage/pull/4) | Adds a price filter with a parameterised query | Passed | |
+| [SQL injection](https://github.com/abhisekprofile/devsecops-triage/pull/5) | Adds sorting that joins user input into the SQL | **Blocked** | Semgrep |
+| [Hard-coded secret](https://github.com/abhisekprofile/devsecops-triage/pull/9) | Adds an API key to the code | **Blocked** | Gitleaks |
+| [Vulnerable dependency](https://github.com/abhisekprofile/devsecops-triage/pull/10) | Adds lodash 4.17.11, which has four serious CVEs | **Blocked** | Trivy |
+
+The three blocked pull requests are left open on purpose. This is what the gate
+prints for the SQL injection:
 
 ```text
 BLOCKED: fix these findings before merging.
