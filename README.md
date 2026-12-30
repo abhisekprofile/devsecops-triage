@@ -38,16 +38,20 @@ These are scanner findings, not manually confirmed vulnerabilities.
 | Pull request | What it does | Security gate | Found by |
 |---|---|---|---|
 | [Safe feature](https://github.com/abhisekprofile/devsecops-triage/pull/4) | Adds a price filter with a parameterised query | Passed | |
-| [SQL injection](https://github.com/abhisekprofile/devsecops-triage/pull/5) | Adds sorting that joins user input into the SQL | **Blocked** | Semgrep |
+| [SQL injection](https://github.com/abhisekprofile/devsecops-triage/pull/5) | Adds sorting that joins user input into the SQL | **Blocked** | Semgrep, confirmed by ZAP |
 | [Hard-coded secret](https://github.com/abhisekprofile/devsecops-triage/pull/9) | Adds an API key to the code | **Blocked** | Gitleaks |
 | [Vulnerable dependency](https://github.com/abhisekprofile/devsecops-triage/pull/10) | Adds lodash 4.17.11, which has four serious CVEs | **Blocked** | Trivy |
 
 The three blocked pull requests are left open on purpose. This is what the gate
-prints for the SQL injection:
+prints for the SQL injection. Semgrep finds the flaw in the code, and ZAP proves
+it with an attack on the running app:
 
 ```text
 BLOCKED: fix these findings before merging.
-  [ 80] CRITICAL tainted-sql-string  demo-app/server.js:38  id=1799a97c621cd929
+  [ 80] CRITICAL tainted-sql-string  demo-app/server.js:39  id=1799a97c621cd929
+        ZAP also attacked this weakness: GET /products/sorted
+  [ 75] HIGH     40018  GET /products/sorted  id=0cbca18211efafa4
+        SQL Injection in parameter by. Attack that worked: 'price ASC  -- '
 ```
 
 ## How it works
@@ -79,8 +83,8 @@ flowchart TD
 
 ### Security gate
 
-GitHub Actions runs three jobs on every pull request: the unit tests, the Juice
-Shop scan and the gate. The gate checks `demo-app/`, a small Express API in this
+GitHub Actions runs four kinds of jobs on every pull request: the unit tests, the
+Juice Shop scan, the ZAP attack and the gate. The gate checks `demo-app/`, a small Express API in this
 repository, because a pull request cannot change the pinned Juice Shop version.
 
 | Scanner | Looks for |
@@ -100,9 +104,12 @@ flowchart LR
     C --> S[Semgrep]
     C --> G[Gitleaks]
     C --> T[Trivy]
+    A --> R[Run demo-app in a container]
+    R --> Z[ZAP]
     S --> D{New serious finding?}
     G --> D
     T --> D
+    Z --> D
     D -->|No| E[Pass]
     D -->|Yes| F[Block]
 ```
@@ -248,7 +255,7 @@ python -m triage.gate --zap reports/demo-zap.json
 - [x] Security gate with a baseline of accepted risks
 - [x] Secret scanning with Gitleaks
 - [x] Dependency scanning with Trivy
-- [ ] Dynamic scanning with ZAP in GitHub Actions
+- [x] Dynamic scanning with ZAP
 - [ ] Precision and recall measured on hand-labelled findings
 - [ ] LLM-assisted explanations that cannot change the pass or fail result
 
