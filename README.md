@@ -2,14 +2,18 @@
 
 [![CI](https://github.com/abhisekprofile/devsecops-triage/actions/workflows/ci.yml/badge.svg)](https://github.com/abhisekprofile/devsecops-triage/actions/workflows/ci.yml)
 
-A Python pipeline that turns raw Semgrep output into a short, prioritised list
-of security findings, and a security gate that fails a pull request when it
-adds a serious code flaw, a hard-coded secret or a vulnerable dependency.
+A CI/CD security gate that blocks pull requests with serious vulnerabilities. It
+combines four scanners, and a Python pipeline turns their results into one clear
+decision:
 
-Scanners report the same problem several times and mix serious flaws with style
-issues. This project removes duplicates, merges rules that agree, scores the
-risk and separates real application code from sample code. It never deletes a
-finding because of its score or location.
+- **Semgrep** reads the code for flaws (SAST)
+- **OWASP ZAP** attacks the running app (DAST)
+- **Gitleaks** looks for hard-coded secrets
+- **Trivy** looks for vulnerable dependencies
+
+Scanners often report the same problem several times and mix serious flaws with
+style issues. The pipeline removes duplicates, merges findings where rules agree
+and scores the risk. It never deletes a finding because of its score or location.
 
 ## Results
 
