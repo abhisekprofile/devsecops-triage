@@ -4,7 +4,7 @@
 
 A Python pipeline that turns raw Semgrep output into a short, prioritised list
 of security findings, and a security gate that fails a pull request when it
-adds a serious code flaw or a hard-coded secret.
+adds a serious code flaw, a hard-coded secret or a vulnerable dependency.
 
 Scanners report the same problem several times and mix serious flaws with style
 issues. This project removes duplicates, merges rules that agree, scores the
@@ -65,6 +65,8 @@ flowchart TD
 | `triage/context.py` | Labels findings in folders known to hold sample code |
 | `triage/report.py` | Runs every stage and writes the report |
 | `triage/gitleaks.py` | Converts Gitleaks results into the same finding format |
+| `triage/trivy.py` | Converts Trivy results into the same finding format |
+| `triage/lockfile.py` | Checks that the lock file matches what npm would install |
 | `triage/fingerprint.py` | Gives each finding an ID that survives line changes |
 | `triage/gate.py` | Fails the build on new CRITICAL or HIGH security findings |
 
@@ -78,8 +80,9 @@ repository, because a pull request cannot change the pinned Juice Shop version.
 |---|---|
 | Semgrep | Flaws in the code, such as SQL injection |
 | Gitleaks | Hard-coded secrets, such as API keys |
+| Trivy | Dependencies with known vulnerabilities (CVEs) |
 
-Both feed the same scoring, baseline and decision.
+All three feed the same scoring, baseline and decision.
 
 ```mermaid
 flowchart LR
@@ -87,8 +90,10 @@ flowchart LR
     B[Gate and baseline from main] --> C
     C --> S[Semgrep]
     C --> G[Gitleaks]
+    C --> T[Trivy]
     S --> D{New serious finding?}
     G --> D
+    T --> D
     D -->|No| E[Pass]
     D -->|Yes| F[Block]
 ```
@@ -122,7 +127,8 @@ reason, and must reach `main` in its own pull request before the gate uses it:
 | 20 to 39 | LOW |
 | 0 to 19 | INFORMATIONAL |
 
-These weights are this project's own choice. They are not CVSS scores.
+These weights are this project's own choice. They are not CVSS scores. Trivy
+rates each vulnerability itself, so the pipeline uses that rating instead.
 
 ## Run it
 
@@ -165,6 +171,9 @@ python -m unittest discover -s tests -v
 - **Secrets never reach the reports.** Gitleaks redacts them, and the pipeline
   keeps only the rule, file and line. A planted `.gitleaks.toml` or a
   `gitleaks:allow` comment has no effect on the gate.
+- **The lock file is not trusted blindly.** Trivy reports nothing if the lock
+  file is missing, so the gate first checks that it exists, matches
+  `package.json` and downloads every package from its normal npm address.
 - **An empty scan is an error.** Semgrep skips files ignored by Git, so a small
   configuration mistake can produce zero findings that look like a clean
   result. The report stops if no files were scanned.
@@ -189,6 +198,11 @@ python -m unittest discover -s tests -v
   results come from Semgrep alone.
 - The secret scan checks the current files, not Git history. A secret that was
   committed and then removed is not reported, but it still has to be replaced.
+- Trivy downloads the latest vulnerability database for each run, so a newly
+  published CVE can block a pull request that did not cause it. The fix is to
+  upgrade the package or accept the risk in its own pull request.
+- Trivy reports a vulnerable package even if the app never uses the affected
+  code.
 - Gitleaks skips some file types, such as lock files and images, and does not
   check whether a secret still works.
 - The bundled `three.js` library is excluded, because its rules time out on
@@ -207,7 +221,7 @@ python -m unittest discover -s tests -v
 - [x] GitHub Actions: tests and scan on every pull request
 - [x] Security gate with a baseline of accepted risks
 - [x] Secret scanning with Gitleaks
-- [ ] Dependency scanning with Trivy
+- [x] Dependency scanning with Trivy
 - [ ] Precision and recall measured on hand-labelled findings
 - [ ] LLM-assisted explanations that cannot change the pass or fail result
 

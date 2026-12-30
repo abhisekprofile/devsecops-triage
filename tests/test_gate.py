@@ -58,7 +58,7 @@ class TestIsBlocking(unittest.TestCase):
 class TestGate(unittest.TestCase):
 
     def run_gate(self, results, baseline=(), errors=(), scanned=("a.js",),
-                 secrets=()):
+                 secrets=(), vulnerabilities=()):
         """Run the gate on temporary files; return the exit code and text."""
 
         with tempfile.TemporaryDirectory() as folder:
@@ -75,6 +75,16 @@ class TestGate(unittest.TestCase):
                 leaks.write_text(
                     json.dumps(list(secrets)), encoding="utf-8")
 
+            self.write_app(folder)
+            packages = Path(folder, "packages.json")
+            packages.write_text(json.dumps({
+                "SchemaVersion": 2,
+                "Results": [{
+                    "Target": "demo-app/package-lock.json",
+                    "Vulnerabilities": list(vulnerabilities)
+                }]
+            }), encoding="utf-8")
+
             accepted = Path(folder, "baseline.json")
             accepted.write_text(json.dumps(list(baseline)), encoding="utf-8")
 
@@ -84,11 +94,21 @@ class TestGate(unittest.TestCase):
                 code = main([
                     "--input", str(report),
                     "--secrets", str(leaks),
+                    "--packages", str(packages),
                     "--root", folder,
                     "--baseline", str(accepted)
                 ])
 
         return code, output.getvalue()
+
+    def write_app(self, folder):
+        """Create an app without any dependencies."""
+
+        app = Path(folder, "demo-app")
+        app.mkdir()
+        Path(app, "package.json").write_text("{}", encoding="utf-8")
+        Path(app, "package-lock.json").write_text(
+            json.dumps({"packages": {"": {}}}), encoding="utf-8")
 
     def get_id(self):
         """Return the ID that the gate prints for the example finding."""
@@ -135,6 +155,30 @@ class TestGate(unittest.TestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("generic-api-key  demo-app/server.js:7", text)
+
+    def test_accepts_one_vulnerability_but_not_another(self):
+        def vulnerability(number):
+            return {
+                "VulnerabilityID": f"CVE-2099-000{number}",
+                "PkgName": "example",
+                "InstalledVersion": "1.0.0",
+                "Severity": "HIGH"
+            }
+
+        code, text = self.run_gate([], vulnerabilities=[vulnerability(1)])
+        entry = {
+            "id": text.split("id=")[1].split()[0],
+            "reason": "Accepted for this test"
+        }
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("None", text)
+        self.assertEqual(
+            self.run_gate(
+                [], [entry], vulnerabilities=[vulnerability(1)])[0], 0)
+        self.assertEqual(
+            self.run_gate(
+                [], [entry], vulnerabilities=[vulnerability(2)])[0], 1)
 
     def test_missing_secret_scan_does_not_pass(self):
         code, text = self.run_gate([], secrets=None)
